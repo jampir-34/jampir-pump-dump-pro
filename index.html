@@ -23,6 +23,7 @@ h2{font-size:17px;margin:24px 0 12px}
 input,select,button{font:inherit;color:#fff;background:#101a2a;border:1px solid #34445d;border-radius:8px;padding:11px}
 input{flex:1;min-width:180px}
 button{cursor:pointer}
+button:disabled{opacity:.4;cursor:not-allowed}
 .note{font-size:12px;line-height:1.5;color:#9aabc2}
 .dot{width:9px;height:9px;border-radius:50%;background:#ffcf50;display:inline-block}
 .dot.ok{background:#00d99a}.dot.bad{background:#ff5368}
@@ -33,16 +34,31 @@ th{color:#9aabc2;background:#17243a}
 th:first-child,td:first-child{text-align:left}
 .change-up{color:#00d99a}.change-down{color:#ff5368}
 #pager{display:flex;align-items:center;justify-content:space-between;gap:10px;flex-wrap:wrap;margin-top:12px}
-#pager button:disabled{opacity:.4;cursor:not-allowed}
 .module-grid{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:8px}
 .module{background:#111b2b;border:1px solid #29384f;border-radius:8px;padding:10px}
 .module b{display:block;font-size:12px}
 .module span{display:block;margin-top:5px;color:#9aabc2;font-size:11px}
+.alert-grid{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:12px}
+.alert-panel{background:#111b2b;border:1px solid #29384f;border-radius:11px;padding:13px;min-width:0}
+.alert-panel.pump{border-top:3px solid #00d99a}
+.alert-panel.dump{border-top:3px solid #ff5368}
+.alert-title{font-weight:bold;font-size:15px;margin-bottom:10px}
+.pump .alert-title{color:#00d99a}
+.dump .alert-title{color:#ff5368}
+.alert-item{padding:11px 9px;margin-top:8px;border:1px solid #29384f;border-radius:8px;background:#131e30}
+.alert-head{display:flex;justify-content:space-between;gap:8px;flex-wrap:wrap}
+.alert-symbol{font-size:14px;font-weight:bold}
+.alert-change{font-size:14px;font-weight:bold}
+.alert-details{font-size:11px;color:#9aabc2;margin-top:7px;line-height:1.6}
+.empty{color:#9aabc2;font-size:12px;padding:12px 2px}
+.alert-count{display:inline-block;margin-left:5px;padding:2px 7px;border-radius:20px;background:#29384f;color:#fff;font-size:11px}
+.status-line{margin-top:10px}
 footer{text-align:center;padding:24px;color:#77869c;font-size:11px}
 @media(max-width:560px){
 main{padding:11px}
 .stats{grid-template-columns:repeat(2,minmax(0,1fr))}
 .module-grid{grid-template-columns:repeat(2,minmax(0,1fr))}
+.alert-grid{grid-template-columns:1fr}
 header h1{font-size:19px}
 }
 </style>
@@ -67,6 +83,27 @@ header h1{font-size:19px}
 <span class="stat-label">Son güncelleme</span>
 <strong id="lastUpdate" class="stat-value">—</strong>
 </div>
+</section>
+
+<h2>Otomatik Pump / Dump Tespiti</h2>
+<section class="panel">
+<div class="note" id="scanStatus">
+Pump/Dump tarayıcısı hazırlanıyor...
+</div>
+<div class="status-line note">
+Tespit kuralı: 1 dakikalık fiyat hareketi en az %2 ve hacim, önceki 10 tamamlanmış mum ortalamasının en az 1,2 katı.
+</div>
+<div class="alert-grid" style="margin-top:14px">
+<div class="alert-panel pump">
+<div class="alert-title">🟢 PUMP YAKALANAN COİNLER <span id="pumpCount" class="alert-count">0</span></div>
+<div id="pumpList"><div class="empty">Pump hareketi bekleniyor...</div></div>
+</div>
+<div class="alert-panel dump">
+<div class="alert-title">🔴 DUMP YAKALANAN COİNLER <span id="dumpCount" class="alert-count">0</span></div>
+<div id="dumpList"><div class="empty">Dump hareketi bekleniyor...</div></div>
+</div>
+</div>
+<p class="note">Uyarılar tespit edildikleri anda gösterilir. Aynı coin için tekrar bildirim sıklığı sınırlandırılır. Bu uyarılar işlem garantisi veya yatırım tavsiyesi değildir.</p>
 </section>
 
 <h2>Canlı Coin Takibi</h2>
@@ -110,11 +147,7 @@ header h1{font-size:19px}
 <button id="next" disabled>Sonraki</button>
 </div>
 </div>
-
-<p class="note">
-Veri kaynağı Binance USDⓈ-M Futures halka açık piyasa akışıdır.
-Bu ekran henüz işlem sinyali veya yatırım tavsiyesi üretmez.
-</p>
+<p class="note">Veri kaynağı Binance USDⓈ-M Futures halka açık piyasa akışıdır.</p>
 </section>
 
 <h2>İzleme Modülleri – 100 Puan</h2>
@@ -129,7 +162,6 @@ Bu ekran henüz işlem sinyali veya yatırım tavsiyesi üretmez.
 <div class="module"><b>SMC / Likidite · 10</b><span>BOS / CHoCH / BSL / SSL</span></div>
 <div class="module"><b>BTC piyasa uyumu · 10</b><span>Genel piyasa yönü</span></div>
 </section>
-
 <p class="note">Toplam puan: 100. Henüz bağlanmayan modüller sahte veri veya puan üretmez.</p>
 </main>
 
@@ -140,21 +172,36 @@ Bu ekran henüz işlem sinyali veya yatırım tavsiyesi üretmez.
 "use strict";
 
 const API="https://fapi.binance.com";
-const WS_URL="wss://fstream.binance.com/ws/!ticker@arr";
+const TICKER_WS="wss://fstream.binance.com/market/ws/!ticker@arr";
+const KLINE_WS="wss://fstream.binance.com/market/stream";
 const PAGE_SIZE=50;
+const HISTORY_SIZE=10;
+const PRICE_THRESHOLD=2;
+const VOLUME_THRESHOLD=1.2;
+const ALERT_COOLDOWN=180000;
+const ALERT_LIFETIME=1800000;
+
 const $=id=>document.getElementById(id);
 
 const state={
-socket:null,
-reconnectTimer:null,
-reconnectDelay:2000,
+tickerSocket:null,
+klineSocket:null,
+reconnectTicker:null,
+reconnectKline:null,
+tickerDelay:2000,
+klineDelay:3000,
 symbols:new Set(),
 tickers:new Map(),
+histories:new Map(),
+alerts:new Map(),
+lastAlert:new Map(),
 page:0,
 renderQueued:false,
 manuallyClosed:false,
-lastMessage:0,
-initializing:false
+initializing:false,
+klineReady:false,
+historyLoaded:0,
+historyFailed:0
 };
 
 function setConnection(label,kind){
@@ -236,7 +283,6 @@ volume.textContent=formatVolume(t.q);
 tr.append(symbol,price,change,volume);
 fragment.appendChild(tr);
 });
-
 tbody.replaceChildren(fragment);
 }
 
@@ -249,7 +295,7 @@ async function loadInitialData(){
 setConnection("Binance piyasa verileri alınıyor","wait");
 
 const controller=new AbortController();
-const timeout=setTimeout(()=>controller.abort(),15000);
+const timeout=setTimeout(()=>controller.abort(),20000);
 
 try{
 const [infoResponse,tickerResponse]=await Promise.all([
@@ -287,39 +333,330 @@ s:t.symbol,c:t.lastPrice,P:t.priceChangePercent,q:t.quoteVolume
 
 $("symbolCount").textContent=state.symbols.size.toLocaleString("tr-TR");
 $("lastUpdate").textContent=new Date().toLocaleTimeString("tr-TR");
-
 queueRender();
 
-if(state.tickers.size===0){
-throw new Error("USDT perpetual fiyat verisi boş geldi");
-}
-
-$("connectionText").textContent=
-state.symbols.size+" sözleşme bulundu · Canlı akış bekleniyor";
-}catch(error){
-if(error.name==="AbortError")throw new Error("Binance isteği zaman aşımına uğradı");
-throw error;
+if(state.tickers.size===0)throw new Error("Fiyat verisi boş geldi");
 }finally{
 clearTimeout(timeout);
 }
 }
 
-function connectSocket(){
-clearTimeout(state.reconnectTimer);
+async function loadVolumeHistory(){
+const symbols=Array.from(state.symbols);
+let cursor=0;
+let completed=0;
+const workers=8;
 
-if(state.socket){
-try{state.socket.close();}catch(e){}
+state.historyLoaded=0;
+state.historyFailed=0;
+state.histories.clear();
+
+$("scanStatus").textContent=
+"Geçmiş 1 dakikalık mumlar yükleniyor: 0 / "+symbols.length;
+
+async function worker(){
+while(cursor<symbols.length&&!state.manuallyClosed){
+const index=cursor++;
+const symbol=symbols[index];
+
+try{
+const response=await fetch(
+API+"/fapi/v1/klines?symbol="+encodeURIComponent(symbol)+"&interval=1m&limit=12",
+{cache:"no-store"}
+);
+
+if(!response.ok)throw new Error("HTTP "+response.status);
+
+const candles=await response.json();
+const now=Date.now();
+
+const closed=candles
+.filter(c=>Number(c[6])<now)
+.slice(-HISTORY_SIZE)
+.map(c=>Number(c[7]))
+.filter(v=>Number.isFinite(v)&&v>=0);
+
+if(closed.length){
+state.histories.set(symbol,closed);
+state.historyLoaded++;
+}else{
+state.historyFailed++;
+}
+}catch(error){
+state.historyFailed++;
+}
+
+completed++;
+
+if(completed%10===0||completed===symbols.length){
+$("scanStatus").textContent=
+"Geçmiş mumlar yükleniyor: "+completed+" / "+symbols.length+
+" · Hazır: "+state.historyLoaded;
+}
+}
+}
+
+await Promise.all(Array.from({length:workers},()=>worker()));
+
+if(state.manuallyClosed)return;
+
+$("scanStatus").textContent=
+"Geçmiş veri hazırlığı tamamlandı · "+
+state.historyLoaded+" coin hazır · "+
+state.historyFailed+" coin için geçmiş veri alınamadı. Canlı tarama başlatılıyor.";
+
+}
+
+function renderAlerts(){
+const now=Date.now();
+
+for(const [key,alert] of state.alerts){
+if(now-alert.time>ALERT_LIFETIME)state.alerts.delete(key);
+}
+
+const all=Array.from(state.alerts.values())
+.sort((a,b)=>b.time-a.time);
+
+const pumps=all.filter(a=>a.direction==="PUMP").slice(0,20);
+const dumps=all.filter(a=>a.direction==="DUMP").slice(0,20);
+
+$("pumpCount").textContent=pumps.length;
+$("dumpCount").textContent=dumps.length;
+
+function makeCard(alert){
+const item=document.createElement("div");
+item.className="alert-item";
+
+const head=document.createElement("div");
+head.className="alert-head";
+
+const symbol=document.createElement("span");
+symbol.className="alert-symbol";
+symbol.textContent=alert.symbol;
+
+const change=document.createElement("span");
+change.className="alert-change "+(alert.direction==="PUMP"?"green":"red");
+change.textContent=(alert.change>0?"+":"")+alert.change.toFixed(2)+"%";
+
+head.append(symbol,change);
+
+const details=document.createElement("div");
+details.className="alert-details";
+details.textContent=
+"Fiyat: "+formatPrice(alert.price)+
+" · Hacim: "+alert.ratio.toFixed(2)+"x"+
+" · Tespit: "+new Date(alert.time).toLocaleTimeString("tr-TR");
+
+item.append(head,details);
+return item;
+}
+
+const pumpList=$("pumpList");
+const dumpList=$("dumpList");
+
+pumpList.replaceChildren();
+dumpList.replaceChildren();
+
+if(!pumps.length){
+const empty=document.createElement("div");
+empty.className="empty";
+empty.textContent="Henüz pump tespit edilmedi.";
+pumpList.appendChild(empty);
+}else{
+pumps.forEach(a=>pumpList.appendChild(makeCard(a)));
+}
+
+if(!dumps.length){
+const empty=document.createElement("div");
+empty.className="empty";
+empty.textContent="Henüz dump tespit edilmedi.";
+dumpList.appendChild(empty);
+}else{
+dumps.forEach(a=>dumpList.appendChild(makeCard(a)));
+}
+}
+
+function checkPumpDump(symbol,k){
+const open=Number(k.o);
+const close=Number(k.c);
+const quoteVolume=Number(k.q);
+
+if(!Number.isFinite(open)||open<=0||
+!Number.isFinite(close)||!Number.isFinite(quoteVolume))return;
+
+const history=state.histories.get(symbol)||[];
+
+if(history.length<HISTORY_SIZE)return;
+
+const average=history.reduce((sum,v)=>sum+v,0)/history.length;
+if(average<=0)return;
+
+const change=((close-open)/open)*100;
+const ratio=quoteVolume/average;
+
+let direction=null;
+
+if(change>=PRICE_THRESHOLD&&ratio>=VOLUME_THRESHOLD){
+direction="PUMP";
+}else if(change<=-PRICE_THRESHOLD&&ratio>=VOLUME_THRESHOLD){
+direction="DUMP";
+}
+
+if(!direction)return;
+
+const key=symbol+"_"+direction;
+const now=Date.now();
+const previous=state.lastAlert.get(key)||0;
+
+if(now-previous<ALERT_COOLDOWN){
+const existing=state.alerts.get(key);
+if(existing){
+existing.change=change;
+existing.ratio=ratio;
+existing.price=close;
+}
+return;
+}
+
+state.lastAlert.set(key,now);
+
+state.alerts.set(key,{
+symbol,
+direction,
+change,
+ratio,
+price:close,
+time:now
+});
+
+renderAlerts();
+}
+
+function handleKline(message){
+const data=message.data||message;
+
+if(!data||data.e!=="kline"||!data.s||!data.k)return;
+
+const symbol=data.s;
+const k=data.k;
+
+if(!state.symbols.has(symbol))return;
+
+checkPumpDump(symbol,k);
+
+if(k.x){
+const history=state.histories.get(symbol)||[];
+history.push(Number(k.q));
+while(history.length>HISTORY_SIZE)history.shift();
+state.histories.set(symbol,history);
+}
+}
+
+function connectKlineSocket(){
+clearTimeout(state.reconnectKline);
+
+if(state.manuallyClosed)return;
+
+if(state.klineSocket){
+try{state.klineSocket.close();}catch(e){}
+}
+
+$("scanStatus").textContent="Canlı 1 dakikalık mum akışı başlatılıyor...";
+
+try{
+const ws=new WebSocket(KLINE_WS);
+state.klineSocket=ws;
+
+ws.onopen=()=>{
+state.klineDelay=3000;
+
+const symbols=Array.from(state.symbols);
+const streams=symbols.map(s=>s.toLowerCase()+"@kline_1m");
+const batches=[];
+
+for(let i=0;i<streams.length;i+=100){
+batches.push(streams.slice(i,i+100));
+}
+
+let batchIndex=0;
+
+function sendBatch(){
+if(ws.readyState!==WebSocket.OPEN)return;
+
+if(batchIndex>=batches.length){
+state.klineReady=true;
+$("scanStatus").textContent=
+"CANLI TARAMA AKTİF · "+symbols.length+
+" coin · 1 dakikalık mumlar izleniyor.";
+return;
+}
+
+ws.send(JSON.stringify({
+method:"SUBSCRIBE",
+params:batches[batchIndex],
+id:batchIndex+1
+}));
+
+batchIndex++;
+setTimeout(sendBatch,250);
+}
+
+sendBatch();
+};
+
+ws.onmessage=event=>{
+let message;
+try{message=JSON.parse(event.data);}
+catch(e){return;}
+
+if(message&&message.data){
+handleKline(message);
+}else if(message&&message.e==="kline"){
+handleKline({data:message});
+}
+};
+
+ws.onerror=()=>{
+$("scanStatus").textContent="Pump/Dump WebSocket bağlantı hatası.";
+};
+
+ws.onclose=()=>{
+state.klineReady=false;
+if(state.manuallyClosed)return;
+
+$("scanStatus").textContent="Pump/Dump bağlantısı koptu · yeniden bağlanıyor...";
+
+state.reconnectKline=setTimeout(
+connectKlineSocket,state.klineDelay
+);
+
+state.klineDelay=Math.min(state.klineDelay*1.7,30000);
+};
+
+}catch(error){
+$("scanStatus").textContent="Pump/Dump WebSocket başlatılamadı.";
+state.reconnectKline=setTimeout(connectKlineSocket,state.klineDelay);
+}
+}
+
+function connectTickerSocket(){
+clearTimeout(state.reconnectTicker);
+
+if(state.manuallyClosed)return;
+
+if(state.tickerSocket){
+try{state.tickerSocket.close();}catch(e){}
 }
 
 setConnection("WebSocket bağlantısı kuruluyor","wait");
 
 try{
-const ws=new WebSocket(WS_URL);
-state.socket=ws;
+const ws=new WebSocket(TICKER_WS);
+state.tickerSocket=ws;
 
 ws.onopen=()=>{
-state.reconnectDelay=2000;
-setConnection("Bağlandı · İlk canlı veri bekleniyor","wait");
+state.tickerDelay=2000;
+setConnection("Bağlandı · Canlı fiyat akışı bekleniyor","wait");
 };
 
 ws.onmessage=event=>{
@@ -341,50 +678,63 @@ changed=true;
 });
 
 if(changed){
-state.lastMessage=Date.now();
 $("lastUpdate").textContent=new Date().toLocaleTimeString("tr-TR");
-setConnection("CANLI · Binance verisi alınıyor","ok");
+setConnection("CANLI · Binance fiyat verisi alınıyor","ok");
 queueRender();
 }
 };
 
 ws.onerror=()=>{
-setConnection("WebSocket bağlantı hatası","bad");
+setConnection("Fiyat bağlantı hatası","bad");
 };
 
 ws.onclose=()=>{
 if(state.manuallyClosed)return;
-setConnection("Bağlantı koptu · yeniden bağlanıyor","bad");
-scheduleReconnect();
+
+setConnection("Fiyat bağlantısı koptu · yeniden bağlanıyor","bad");
+
+state.reconnectTicker=setTimeout(
+connectTickerSocket,state.tickerDelay
+);
+
+state.tickerDelay=Math.min(state.tickerDelay*1.7,30000);
 };
 
 }catch(error){
 setConnection("WebSocket başlatılamadı","bad");
-scheduleReconnect();
+state.reconnectTicker=setTimeout(connectTickerSocket,state.tickerDelay);
 }
-}
-
-function scheduleReconnect(){
-if(state.manuallyClosed)return;
-clearTimeout(state.reconnectTimer);
-state.reconnectTimer=setTimeout(connectSocket,state.reconnectDelay);
-state.reconnectDelay=Math.min(state.reconnectDelay*1.7,30000);
 }
 
 async function start(){
 if(state.initializing)return;
+
 state.initializing=true;
 state.manuallyClosed=false;
-clearTimeout(state.reconnectTimer);
+state.klineReady=false;
+
+clearTimeout(state.reconnectTicker);
+clearTimeout(state.reconnectKline);
 
 try{
 await loadInitialData();
-connectSocket();
+
+if(state.manuallyClosed)return;
+
+connectTickerSocket();
+
+await loadVolumeHistory();
+
+if(state.manuallyClosed)return;
+
+connectKlineSocket();
+
 }catch(error){
 console.error(error);
 setConnection("Veri alınamadı","bad");
-$("connectionText").textContent=error.message+
-". Binance API erişimini kontrol edin.";
+$("scanStatus").textContent=
+"Veri hazırlama hatası: "+error.message+
+" · Binance API erişimini kontrol edin.";
 }finally{
 state.initializing=false;
 }
@@ -412,22 +762,42 @@ queueRender();
 
 $("refresh").addEventListener("click",()=>{
 state.manuallyClosed=true;
-clearTimeout(state.reconnectTimer);
-if(state.socket){
-try{state.socket.close();}catch(e){}
+
+clearTimeout(state.reconnectTicker);
+clearTimeout(state.reconnectKline);
+
+if(state.tickerSocket){
+try{state.tickerSocket.close();}catch(e){}
 }
+if(state.klineSocket){
+try{state.klineSocket.close();}catch(e){}
+}
+
 state.tickers.clear();
+state.histories.clear();
+state.alerts.clear();
+state.lastAlert.clear();
+state.symbols.clear();
+
+$("symbolCount").textContent="—";
+$("lastUpdate").textContent="—";
 $("coinRows").innerHTML=
 '<tr><td colspan="4" style="text-align:center">Yeniden bağlanılıyor...</td></tr>';
+
+renderAlerts();
 start();
 });
 
 window.addEventListener("beforeunload",()=>{
 state.manuallyClosed=true;
-clearTimeout(state.reconnectTimer);
-if(state.socket)state.socket.close();
+clearTimeout(state.reconnectTicker);
+clearTimeout(state.reconnectKline);
+
+if(state.tickerSocket)state.tickerSocket.close();
+if(state.klineSocket)state.klineSocket.close();
 });
 
+renderAlerts();
 start();
 
 })();
