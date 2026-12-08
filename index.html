@@ -87,11 +87,9 @@ header h1{font-size:19px}
 
 <h2>Otomatik Pump / Dump Tespiti</h2>
 <section class="panel">
-<div class="note" id="scanStatus">
-Pump/Dump tarayıcısı hazırlanıyor...
-</div>
+<div class="note" id="scanStatus">Pump/Dump tarayıcısı hazırlanıyor...</div>
 <div class="status-line note">
-Tespit kuralı: 1 dakikalık fiyat hareketi en az %2 ve hacim, önceki 10 tamamlanmış mum ortalamasının en az 1,2 katı.
+PUMP: +%2 veya üzeri · DUMP: -%2 veya altı · Hacim: önceki 10 tamamlanmış mum ortalamasının 1,2 katı veya üzeri.
 </div>
 <div class="alert-grid" style="margin-top:14px">
 <div class="alert-panel pump">
@@ -103,7 +101,7 @@ Tespit kuralı: 1 dakikalık fiyat hareketi en az %2 ve hacim, önceki 10 tamaml
 <div id="dumpList"><div class="empty">Dump hareketi bekleniyor...</div></div>
 </div>
 </div>
-<p class="note">Uyarılar tespit edildikleri anda gösterilir. Aynı coin için tekrar bildirim sıklığı sınırlandırılır. Bu uyarılar işlem garantisi veya yatırım tavsiyesi değildir.</p>
+<p class="note">Uyarılar gerçek Binance fiyat ve mum verilerine dayanır. Aynı yöndeki coin uyarısı 3 dakika içinde tekrarlanmaz. Geçmiş uyarılar 30 dakika ekranda kalır.</p>
 </section>
 
 <h2>Canlı Coin Takibi</h2>
@@ -112,7 +110,6 @@ Tespit kuralı: 1 dakikalık fiyat hareketi en az %2 ve hacim, önceki 10 tamaml
 <span id="connectionDot" class="dot"></span>
 <span id="connectionText" class="note">Binance bağlantısı hazırlanıyor...</span>
 </div>
-
 <div class="toolbar">
 <input id="search" type="search" placeholder="Coin ara (BTCUSDT)">
 <select id="sort">
@@ -123,23 +120,16 @@ Tespit kuralı: 1 dakikalık fiyat hareketi en az %2 ve hacim, önceki 10 tamaml
 </select>
 <button id="refresh">Yeniden bağlan</button>
 </div>
-
 <div class="table-wrap">
 <table>
-<thead>
-<tr>
-<th>Coin</th>
-<th>Son fiyat</th>
-<th>24s değişim</th>
-<th>24s hacim (USDT)</th>
-</tr>
-</thead>
+<thead><tr>
+<th>Coin</th><th>Son fiyat</th><th>24s değişim</th><th>24s hacim (USDT)</th>
+</tr></thead>
 <tbody id="coinRows">
 <tr><td colspan="4" style="text-align:center">Piyasa verileri bekleniyor...</td></tr>
 </tbody>
 </table>
 </div>
-
 <div id="pager">
 <span id="pageInfo" class="note">Coin listesi hazırlanıyor...</span>
 <div class="toolbar" style="margin:0">
@@ -172,8 +162,8 @@ Tespit kuralı: 1 dakikalık fiyat hareketi en az %2 ve hacim, önceki 10 tamaml
 "use strict";
 
 const API="https://fapi.binance.com";
-const TICKER_WS="wss://fstream.binance.com/market/ws/!ticker@arr";
-const KLINE_WS="wss://fstream.binance.com/market/stream";
+const TICKER_WS="wss://fstream.binance.com/ws/!ticker@arr";
+const KLINE_WS="wss://fstream.binance.com/ws";
 const PAGE_SIZE=50;
 const HISTORY_SIZE=10;
 const PRICE_THRESHOLD=2;
@@ -200,6 +190,8 @@ renderQueued:false,
 manuallyClosed:false,
 initializing:false,
 klineReady:false,
+tickerReceived:false,
+klineReceived:false,
 historyLoaded:0,
 historyFailed:0
 };
@@ -225,8 +217,7 @@ function formatVolume(value){
 const n=Number(value);
 if(!Number.isFinite(n))return "—";
 return n.toLocaleString("en-US",{
-notation:"compact",
-maximumFractionDigits:2
+notation:"compact",maximumFractionDigits:2
 });
 }
 
@@ -255,19 +246,13 @@ else rows.sort((a,b)=>Number(b.q)-Number(a.q));
 const total=rows.length;
 const pages=Math.max(1,Math.ceil(total/PAGE_SIZE));
 state.page=Math.min(state.page,pages-1);
-
-const visible=rows.slice(
-state.page*PAGE_SIZE,
-(state.page+1)*PAGE_SIZE
-);
-
+const visible=rows.slice(state.page*PAGE_SIZE,(state.page+1)*PAGE_SIZE);
 const tbody=$("coinRows");
 
 if(!visible.length){
 tbody.innerHTML='<tr><td colspan="4" style="text-align:center">Coin bulunamadı veya veri bekleniyor.</td></tr>';
 }else{
 const fragment=document.createDocumentFragment();
-
 visible.forEach(t=>{
 const tr=document.createElement("tr");
 const symbol=document.createElement("td");
@@ -309,20 +294,13 @@ if(!tickerResponse.ok)throw new Error("Fiyat listesi alınamadı: HTTP "+tickerR
 const info=await infoResponse.json();
 const tickers=await tickerResponse.json();
 
-if(!info.symbols||!Array.isArray(tickers)){
-throw new Error("Binance beklenmeyen veri gönderdi");
-}
+if(!info.symbols||!Array.isArray(tickers))throw new Error("Binance beklenmeyen veri gönderdi");
 
-state.symbols=new Set(
-info.symbols.filter(s=>
-s.status==="TRADING"&&
-s.contractType==="PERPETUAL"&&
-s.quoteAsset==="USDT"
-).map(s=>s.symbol)
-);
+state.symbols=new Set(info.symbols.filter(s=>
+s.status==="TRADING"&&s.contractType==="PERPETUAL"&&s.quoteAsset==="USDT"
+).map(s=>s.symbol));
 
 state.tickers.clear();
-
 tickers.forEach(t=>{
 if(state.symbols.has(t.symbol)){
 state.tickers.set(t.symbol,{
@@ -351,20 +329,17 @@ state.historyLoaded=0;
 state.historyFailed=0;
 state.histories.clear();
 
-$("scanStatus").textContent=
-"Geçmiş 1 dakikalık mumlar yükleniyor: 0 / "+symbols.length;
+$("scanStatus").textContent="Geçmiş 1 dakikalık mumlar yükleniyor: 0 / "+symbols.length;
 
 async function worker(){
 while(cursor<symbols.length&&!state.manuallyClosed){
-const index=cursor++;
-const symbol=symbols[index];
+const symbol=symbols[cursor++];
 
 try{
 const response=await fetch(
 API+"/fapi/v1/klines?symbol="+encodeURIComponent(symbol)+"&interval=1m&limit=12",
 {cache:"no-store"}
 );
-
 if(!response.ok)throw new Error("HTTP "+response.status);
 
 const candles=await response.json();
@@ -376,7 +351,7 @@ const closed=candles
 .map(c=>Number(c[7]))
 .filter(v=>Number.isFinite(v)&&v>=0);
 
-if(closed.length){
+if(closed.length===HISTORY_SIZE){
 state.histories.set(symbol,closed);
 state.historyLoaded++;
 }else{
@@ -387,7 +362,6 @@ state.historyFailed++;
 }
 
 completed++;
-
 if(completed%10===0||completed===symbols.length){
 $("scanStatus").textContent=
 "Geçmiş mumlar yükleniyor: "+completed+" / "+symbols.length+
@@ -403,8 +377,7 @@ if(state.manuallyClosed)return;
 $("scanStatus").textContent=
 "Geçmiş veri hazırlığı tamamlandı · "+
 state.historyLoaded+" coin hazır · "+
-state.historyFailed+" coin için geçmiş veri alınamadı. Canlı tarama başlatılıyor.";
-
+state.historyFailed+" coin için veri alınamadı. Canlı tarama başlatılıyor.";
 }
 
 function renderAlerts(){
@@ -414,9 +387,7 @@ for(const [key,alert] of state.alerts){
 if(now-alert.time>ALERT_LIFETIME)state.alerts.delete(key);
 }
 
-const all=Array.from(state.alerts.values())
-.sort((a,b)=>b.time-a.time);
-
+const all=Array.from(state.alerts.values()).sort((a,b)=>b.time-a.time);
 const pumps=all.filter(a=>a.direction==="PUMP").slice(0,20);
 const dumps=all.filter(a=>a.direction==="DUMP").slice(0,20);
 
@@ -426,34 +397,27 @@ $("dumpCount").textContent=dumps.length;
 function makeCard(alert){
 const item=document.createElement("div");
 item.className="alert-item";
-
 const head=document.createElement("div");
 head.className="alert-head";
-
 const symbol=document.createElement("span");
 symbol.className="alert-symbol";
 symbol.textContent=alert.symbol;
-
 const change=document.createElement("span");
 change.className="alert-change "+(alert.direction==="PUMP"?"green":"red");
 change.textContent=(alert.change>0?"+":"")+alert.change.toFixed(2)+"%";
-
 head.append(symbol,change);
 
 const details=document.createElement("div");
 details.className="alert-details";
-details.textContent=
-"Fiyat: "+formatPrice(alert.price)+
+details.textContent="Fiyat: "+formatPrice(alert.price)+
 " · Hacim: "+alert.ratio.toFixed(2)+"x"+
 " · Tespit: "+new Date(alert.time).toLocaleTimeString("tr-TR");
-
 item.append(head,details);
 return item;
 }
 
 const pumpList=$("pumpList");
 const dumpList=$("dumpList");
-
 pumpList.replaceChildren();
 dumpList.replaceChildren();
 
@@ -462,18 +426,14 @@ const empty=document.createElement("div");
 empty.className="empty";
 empty.textContent="Henüz pump tespit edilmedi.";
 pumpList.appendChild(empty);
-}else{
-pumps.forEach(a=>pumpList.appendChild(makeCard(a)));
-}
+}else pumps.forEach(a=>pumpList.appendChild(makeCard(a)));
 
 if(!dumps.length){
 const empty=document.createElement("div");
 empty.className="empty";
 empty.textContent="Henüz dump tespit edilmedi.";
 dumpList.appendChild(empty);
-}else{
-dumps.forEach(a=>dumpList.appendChild(makeCard(a)));
-}
+}else dumps.forEach(a=>dumpList.appendChild(makeCard(a)));
 }
 
 function checkPumpDump(symbol,k){
@@ -485,23 +445,17 @@ if(!Number.isFinite(open)||open<=0||
 !Number.isFinite(close)||!Number.isFinite(quoteVolume))return;
 
 const history=state.histories.get(symbol)||[];
-
 if(history.length<HISTORY_SIZE)return;
 
-const average=history.reduce((sum,v)=>sum+v,0)/history.length;
+const average=history.reduce((sum,v)=>sum+v,0)/HISTORY_SIZE;
 if(average<=0)return;
 
 const change=((close-open)/open)*100;
 const ratio=quoteVolume/average;
 
 let direction=null;
-
-if(change>=PRICE_THRESHOLD&&ratio>=VOLUME_THRESHOLD){
-direction="PUMP";
-}else if(change<=-PRICE_THRESHOLD&&ratio>=VOLUME_THRESHOLD){
-direction="DUMP";
-}
-
+if(change>=PRICE_THRESHOLD&&ratio>=VOLUME_THRESHOLD)direction="PUMP";
+else if(change<=-PRICE_THRESHOLD&&ratio>=VOLUME_THRESHOLD)direction="DUMP";
 if(!direction)return;
 
 const key=symbol+"_"+direction;
@@ -519,28 +473,27 @@ return;
 }
 
 state.lastAlert.set(key,now);
-
 state.alerts.set(key,{
-symbol,
-direction,
-change,
-ratio,
-price:close,
-time:now
+symbol,direction,change,ratio,price:close,time:now
 });
-
 renderAlerts();
 }
 
 function handleKline(message){
 const data=message.data||message;
-
 if(!data||data.e!=="kline"||!data.s||!data.k)return;
 
 const symbol=data.s;
 const k=data.k;
-
 if(!state.symbols.has(symbol))return;
+
+if(!state.klineReceived){
+state.klineReceived=true;
+state.klineReady=true;
+$("scanStatus").textContent=
+"CANLI TARAMA AKTİF · "+state.symbols.size+
+" coin · 1 dakikalık mum akışı alınıyor.";
+}
 
 checkPumpDump(symbol,k);
 
@@ -554,14 +507,14 @@ state.histories.set(symbol,history);
 
 function connectKlineSocket(){
 clearTimeout(state.reconnectKline);
-
 if(state.manuallyClosed)return;
 
 if(state.klineSocket){
 try{state.klineSocket.close();}catch(e){}
 }
 
-$("scanStatus").textContent="Canlı 1 dakikalık mum akışı başlatılıyor...";
+state.klineReceived=false;
+$("scanStatus").textContent="1 dakikalık mum bağlantısı kuruluyor...";
 
 try{
 const ws=new WebSocket(KLINE_WS);
@@ -569,35 +522,26 @@ state.klineSocket=ws;
 
 ws.onopen=()=>{
 state.klineDelay=3000;
-
 const symbols=Array.from(state.symbols);
 const streams=symbols.map(s=>s.toLowerCase()+"@kline_1m");
-const batches=[];
-
-for(let i=0;i<streams.length;i+=100){
-batches.push(streams.slice(i,i+100));
-}
-
 let batchIndex=0;
 
 function sendBatch(){
 if(ws.readyState!==WebSocket.OPEN)return;
 
-if(batchIndex>=batches.length){
-state.klineReady=true;
+if(batchIndex>=streams.length){
 $("scanStatus").textContent=
-"CANLI TARAMA AKTİF · "+symbols.length+
-" coin · 1 dakikalık mumlar izleniyor.";
+"Abonelikler gönderildi · İlk 1 dakikalık mum verisi bekleniyor...";
 return;
 }
 
+const batch=streams.slice(batchIndex,batchIndex+100);
 ws.send(JSON.stringify({
 method:"SUBSCRIBE",
-params:batches[batchIndex],
+params:batch,
 id:batchIndex+1
 }));
-
-batchIndex++;
+batchIndex+=100;
 setTimeout(sendBatch,250);
 }
 
@@ -606,14 +550,9 @@ sendBatch();
 
 ws.onmessage=event=>{
 let message;
-try{message=JSON.parse(event.data);}
-catch(e){return;}
+try{message=JSON.parse(event.data);}catch(e){return;}
 
-if(message&&message.data){
-handleKline(message);
-}else if(message&&message.e==="kline"){
-handleKline({data:message});
-}
+if(message&&message.e==="kline")handleKline(message);
 };
 
 ws.onerror=()=>{
@@ -623,13 +562,8 @@ $("scanStatus").textContent="Pump/Dump WebSocket bağlantı hatası.";
 ws.onclose=()=>{
 state.klineReady=false;
 if(state.manuallyClosed)return;
-
 $("scanStatus").textContent="Pump/Dump bağlantısı koptu · yeniden bağlanıyor...";
-
-state.reconnectKline=setTimeout(
-connectKlineSocket,state.klineDelay
-);
-
+state.reconnectKline=setTimeout(connectKlineSocket,state.klineDelay);
 state.klineDelay=Math.min(state.klineDelay*1.7,30000);
 };
 
@@ -641,14 +575,14 @@ state.reconnectKline=setTimeout(connectKlineSocket,state.klineDelay);
 
 function connectTickerSocket(){
 clearTimeout(state.reconnectTicker);
-
 if(state.manuallyClosed)return;
 
 if(state.tickerSocket){
 try{state.tickerSocket.close();}catch(e){}
 }
 
-setConnection("WebSocket bağlantısı kuruluyor","wait");
+state.tickerReceived=false;
+setConnection("Fiyat bağlantısı kuruluyor","wait");
 
 try{
 const ws=new WebSocket(TICKER_WS);
@@ -656,21 +590,17 @@ state.tickerSocket=ws;
 
 ws.onopen=()=>{
 state.tickerDelay=2000;
-setConnection("Bağlandı · Canlı fiyat akışı bekleniyor","wait");
+setConnection("Bağlandı · İlk fiyat verisi bekleniyor","wait");
 };
 
 ws.onmessage=event=>{
 let payload;
-try{payload=JSON.parse(event.data);}
-catch(e){return;}
-
+try{payload=JSON.parse(event.data);}catch(e){return;}
 if(!Array.isArray(payload))return;
 
 let changed=false;
-
 payload.forEach(t=>{
 if(!t||!t.s||!state.symbols.has(t.s))return;
-
 state.tickers.set(t.s,{
 s:t.s,c:t.c,P:t.P,q:t.q
 });
@@ -678,6 +608,7 @@ changed=true;
 });
 
 if(changed){
+state.tickerReceived=true;
 $("lastUpdate").textContent=new Date().toLocaleTimeString("tr-TR");
 setConnection("CANLI · Binance fiyat verisi alınıyor","ok");
 queueRender();
@@ -690,13 +621,8 @@ setConnection("Fiyat bağlantı hatası","bad");
 
 ws.onclose=()=>{
 if(state.manuallyClosed)return;
-
 setConnection("Fiyat bağlantısı koptu · yeniden bağlanıyor","bad");
-
-state.reconnectTicker=setTimeout(
-connectTickerSocket,state.tickerDelay
-);
-
+state.reconnectTicker=setTimeout(connectTickerSocket,state.tickerDelay);
 state.tickerDelay=Math.min(state.tickerDelay*1.7,30000);
 };
 
@@ -708,32 +634,28 @@ state.reconnectTicker=setTimeout(connectTickerSocket,state.tickerDelay);
 
 async function start(){
 if(state.initializing)return;
-
 state.initializing=true;
 state.manuallyClosed=false;
 state.klineReady=false;
+state.tickerReceived=false;
+state.klineReceived=false;
 
 clearTimeout(state.reconnectTicker);
 clearTimeout(state.reconnectKline);
 
 try{
 await loadInitialData();
-
 if(state.manuallyClosed)return;
 
 connectTickerSocket();
-
 await loadVolumeHistory();
-
 if(state.manuallyClosed)return;
 
 connectKlineSocket();
-
 }catch(error){
 console.error(error);
 setConnection("Veri alınamadı","bad");
-$("scanStatus").textContent=
-"Veri hazırlama hatası: "+error.message+
+$("scanStatus").textContent="Veri hazırlama hatası: "+error.message+
 " · Binance API erişimini kontrol edin.";
 }finally{
 state.initializing=false;
@@ -744,17 +666,14 @@ $("search").addEventListener("input",()=>{
 state.page=0;
 queueRender();
 });
-
 $("sort").addEventListener("change",()=>{
 state.page=0;
 queueRender();
 });
-
 $("prev").addEventListener("click",()=>{
 state.page=Math.max(0,state.page-1);
 queueRender();
 });
-
 $("next").addEventListener("click",()=>{
 state.page++;
 queueRender();
@@ -762,7 +681,6 @@ queueRender();
 
 $("refresh").addEventListener("click",()=>{
 state.manuallyClosed=true;
-
 clearTimeout(state.reconnectTicker);
 clearTimeout(state.reconnectKline);
 
@@ -783,7 +701,6 @@ $("symbolCount").textContent="—";
 $("lastUpdate").textContent="—";
 $("coinRows").innerHTML=
 '<tr><td colspan="4" style="text-align:center">Yeniden bağlanılıyor...</td></tr>';
-
 renderAlerts();
 start();
 });
@@ -792,14 +709,12 @@ window.addEventListener("beforeunload",()=>{
 state.manuallyClosed=true;
 clearTimeout(state.reconnectTicker);
 clearTimeout(state.reconnectKline);
-
 if(state.tickerSocket)state.tickerSocket.close();
 if(state.klineSocket)state.klineSocket.close();
 });
 
 renderAlerts();
 start();
-
 })();
 </script>
 </body>
