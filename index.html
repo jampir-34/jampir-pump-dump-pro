@@ -140,9 +140,8 @@ Bu ekran henüz işlem sinyali veya yatırım tavsiyesi üretmez.
 "use strict";
 
 const API="https://fapi.binance.com";
-const WS_URL="wss://fstream.binance.com/market/ws/!ticker@arr";
+const WS_URL="wss://fstream.binance.com/ws/!ticker@arr";
 const PAGE_SIZE=50;
-
 const $=id=>document.getElementById(id);
 
 const state={
@@ -153,7 +152,9 @@ symbols:new Set(),
 tickers:new Map(),
 page:0,
 renderQueued:false,
-manuallyClosed:false
+manuallyClosed:false,
+lastMessage:0,
+initializing:false
 };
 
 function setConnection(label,kind){
@@ -216,28 +217,22 @@ state.page*PAGE_SIZE,
 const tbody=$("coinRows");
 
 if(!visible.length){
-tbody.innerHTML=
-'<tr><td colspan="4" style="text-align:center">Coin bulunamadı veya veri bekleniyor.</td></tr>';
+tbody.innerHTML='<tr><td colspan="4" style="text-align:center">Coin bulunamadı veya veri bekleniyor.</td></tr>';
 }else{
 const fragment=document.createDocumentFragment();
 
 visible.forEach(t=>{
 const tr=document.createElement("tr");
-
 const symbol=document.createElement("td");
 symbol.textContent=t.s;
-
 const price=document.createElement("td");
 price.textContent=formatPrice(t.c);
-
 const change=document.createElement("td");
 const pct=Number(t.P);
 change.textContent=(pct>0?"+":"")+pct.toFixed(2)+"%";
 change.className=pct>0?"change-up":pct<0?"change-down":"";
-
 const volume=document.createElement("td");
 volume.textContent=formatVolume(t.q);
-
 tr.append(symbol,price,change,volume);
 fragment.appendChild(tr);
 });
@@ -245,27 +240,32 @@ fragment.appendChild(tr);
 tbody.replaceChildren(fragment);
 }
 
-$("pageInfo").textContent=
-total+" coin · Sayfa "+(state.page+1)+"/"+pages;
-
+$("pageInfo").textContent=total+" coin · Sayfa "+(state.page+1)+"/"+pages;
 $("prev").disabled=state.page===0;
 $("next").disabled=state.page>=pages-1;
 }
 
 async function loadInitialData(){
-setConnection("İlk piyasa verileri alınıyor","wait");
+setConnection("Binance piyasa verileri alınıyor","wait");
 
-const responses=await Promise.all([
-fetch(API+"/fapi/v1/exchangeInfo"),
-fetch(API+"/fapi/v1/ticker/24hr")
+const controller=new AbortController();
+const timeout=setTimeout(()=>controller.abort(),15000);
+
+try{
+const [infoResponse,tickerResponse]=await Promise.all([
+fetch(API+"/fapi/v1/exchangeInfo",{signal:controller.signal,cache:"no-store"}),
+fetch(API+"/fapi/v1/ticker/24hr",{signal:controller.signal,cache:"no-store"})
 ]);
 
-if(!responses[0].ok||!responses[1].ok){
-throw new Error("Binance verisi alınamadı");
-}
+if(!infoResponse.ok)throw new Error("Sembol listesi alınamadı: HTTP "+infoResponse.status);
+if(!tickerResponse.ok)throw new Error("Fiyat listesi alınamadı: HTTP "+tickerResponse.status);
 
-const info=await responses[0].json();
-const tickers=await responses[1].json();
+const info=await infoResponse.json();
+const tickers=await tickerResponse.json();
+
+if(!info.symbols||!Array.isArray(tickers)){
+throw new Error("Binance beklenmeyen veri gönderdi");
+}
 
 state.symbols=new Set(
 info.symbols.filter(s=>
@@ -275,24 +275,33 @@ s.quoteAsset==="USDT"
 ).map(s=>s.symbol)
 );
 
+state.tickers.clear();
+
 tickers.forEach(t=>{
 if(state.symbols.has(t.symbol)){
 state.tickers.set(t.symbol,{
-s:t.symbol,
-c:t.lastPrice,
-P:t.priceChangePercent,
-q:t.quoteVolume
+s:t.symbol,c:t.lastPrice,P:t.priceChangePercent,q:t.quoteVolume
 });
 }
 });
 
-$("symbolCount").textContent=
-state.symbols.size.toLocaleString("tr-TR");
-
-$("lastUpdate").textContent=
-new Date().toLocaleTimeString("tr-TR");
+$("symbolCount").textContent=state.symbols.size.toLocaleString("tr-TR");
+$("lastUpdate").textContent=new Date().toLocaleTimeString("tr-TR");
 
 queueRender();
+
+if(state.tickers.size===0){
+throw new Error("USDT perpetual fiyat verisi boş geldi");
+}
+
+$("connectionText").textContent=
+state.symbols.size+" sözleşme bulundu · Canlı akış bekleniyor";
+}catch(error){
+if(error.name==="AbortError")throw new Error("Binance isteği zaman aşımına uğradı");
+throw error;
+}finally{
+clearTimeout(timeout);
+}
 }
 
 function connectSocket(){
@@ -302,7 +311,7 @@ if(state.socket){
 try{state.socket.close();}catch(e){}
 }
 
-setConnection("Binance WebSocket'e bağlanıyor","wait");
+setConnection("WebSocket bağlantısı kuruluyor","wait");
 
 try{
 const ws=new WebSocket(WS_URL);
@@ -310,7 +319,7 @@ state.socket=ws;
 
 ws.onopen=()=>{
 state.reconnectDelay=2000;
-setConnection("CANLI · Binance bağlantısı açık","ok");
+setConnection("Bağlandı · İlk canlı veri bekleniyor","wait");
 };
 
 ws.onmessage=event=>{
@@ -326,57 +335,58 @@ payload.forEach(t=>{
 if(!t||!t.s||!state.symbols.has(t.s))return;
 
 state.tickers.set(t.s,{
-s:t.s,
-c:t.c,
-P:t.P,
-q:t.q
+s:t.s,c:t.c,P:t.P,q:t.q
 });
 changed=true;
 });
 
 if(changed){
-$("lastUpdate").textContent=
-new Date().toLocaleTimeString("tr-TR");
+state.lastMessage=Date.now();
+$("lastUpdate").textContent=new Date().toLocaleTimeString("tr-TR");
+setConnection("CANLI · Binance verisi alınıyor","ok");
 queueRender();
 }
 };
 
 ws.onerror=()=>{
-setConnection("Bağlantı hatası","bad");
-try{ws.close();}catch(e){}
+setConnection("WebSocket bağlantı hatası","bad");
 };
 
 ws.onclose=()=>{
 if(state.manuallyClosed)return;
-
 setConnection("Bağlantı koptu · yeniden bağlanıyor","bad");
-
-state.reconnectTimer=setTimeout(
-connectSocket,state.reconnectDelay
-);
-
-state.reconnectDelay=Math.min(
-state.reconnectDelay*1.7,30000
-);
+scheduleReconnect();
 };
 
-}catch(e){
+}catch(error){
 setConnection("WebSocket başlatılamadı","bad");
-state.reconnectTimer=setTimeout(
-connectSocket,state.reconnectDelay
-);
+scheduleReconnect();
 }
+}
+
+function scheduleReconnect(){
+if(state.manuallyClosed)return;
+clearTimeout(state.reconnectTimer);
+state.reconnectTimer=setTimeout(connectSocket,state.reconnectDelay);
+state.reconnectDelay=Math.min(state.reconnectDelay*1.7,30000);
 }
 
 async function start(){
+if(state.initializing)return;
+state.initializing=true;
+state.manuallyClosed=false;
+clearTimeout(state.reconnectTimer);
+
 try{
 await loadInitialData();
 connectSocket();
 }catch(error){
 console.error(error);
-setConnection("Veri alınamadı · tekrar deneyin","bad");
-$("connectionText").textContent=
-error.message+". Binance erişimini kontrol edin.";
+setConnection("Veri alınamadı","bad");
+$("connectionText").textContent=error.message+
+". Binance API erişimini kontrol edin.";
+}finally{
+state.initializing=false;
 }
 }
 
@@ -400,14 +410,16 @@ state.page++;
 queueRender();
 });
 
-$("refresh").addEventListener("click",async()=>{
+$("refresh").addEventListener("click",()=>{
 state.manuallyClosed=true;
 clearTimeout(state.reconnectTimer);
-
-if(state.socket)state.socket.close();
-
+if(state.socket){
+try{state.socket.close();}catch(e){}
+}
 state.tickers.clear();
-await start();
+$("coinRows").innerHTML=
+'<tr><td colspan="4" style="text-align:center">Yeniden bağlanılıyor...</td></tr>';
+start();
 });
 
 window.addEventListener("beforeunload",()=>{
@@ -417,6 +429,7 @@ if(state.socket)state.socket.close();
 });
 
 start();
+
 })();
 </script>
 </body>
