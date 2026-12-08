@@ -4,57 +4,420 @@
 <head>
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width,initial-scale=1">
+<meta name="theme-color" content="#080d16">
 <title>JAMPIR PUMP/DUMP PRO</title>
 <style>
 *{box-sizing:border-box}
-body{margin:0;background:#080d16;color:#fff;font-family:Arial}
-header{padding:22px;background:#111b2b;border-bottom:2px solid #00d99a}
-h1{color:#00d99a;font-size:22px;margin:0}
-main{max-width:1000px;margin:auto;padding:15px}
-.grid{display:grid;grid-template-columns:repeat(3,1fr);gap:10px}
-.card{background:#152033;padding:15px;border-radius:10px}
+body{margin:0;background:#080d16;color:#eef4ff;font-family:Arial,sans-serif}
+header{padding:20px 16px;background:#111b2b;border-bottom:2px solid #00d99a}
+header h1{margin:0;color:#00d99a;font-size:22px}
+header p{margin:7px 0 0;color:#9aabc2;font-size:12px}
+main{max-width:1120px;margin:auto;padding:16px}
+.stats{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:10px}
+.card,.panel{background:#131e30;border:1px solid #29384f;border-radius:11px;padding:14px;min-width:0}
+.stat-label{font-size:11px;color:#9aabc2}
+.stat-value{display:block;margin-top:7px;font-size:19px;font-weight:bold}
 .green{color:#00d99a}.red{color:#ff5368}.yellow{color:#ffcf50}
-h2{font-size:18px;margin-top:25px}
-table{width:100%;border-collapse:collapse;background:#152033}
-td,th{padding:12px 7px;border-bottom:1px solid #29364a;text-align:left;font-size:13px}
-th{color:#00d99a}
-#status{padding:15px;background:#152033;border-radius:9px}
-footer{text-align:center;padding:25px;color:#888}
-@media(max-width:500px){.grid{grid-template-columns:1fr 1fr}td,th{font-size:11px;padding:9px 4px}}
+h2{font-size:17px;margin:24px 0 12px}
+.toolbar{display:flex;gap:9px;flex-wrap:wrap;margin:12px 0}
+input,select,button{font:inherit;color:#fff;background:#101a2a;border:1px solid #34445d;border-radius:8px;padding:11px}
+input{flex:1;min-width:180px}
+button{cursor:pointer}
+.note{font-size:12px;line-height:1.5;color:#9aabc2}
+.dot{width:9px;height:9px;border-radius:50%;background:#ffcf50;display:inline-block}
+.dot.ok{background:#00d99a}.dot.bad{background:#ff5368}
+.table-wrap{overflow-x:auto;border:1px solid #29384f;border-radius:10px}
+table{width:100%;border-collapse:collapse;min-width:570px;background:#111b2b}
+th,td{padding:11px 9px;text-align:right;border-bottom:1px solid #29384f;font-size:12px;white-space:nowrap}
+th{color:#9aabc2;background:#17243a}
+th:first-child,td:first-child{text-align:left}
+.change-up{color:#00d99a}.change-down{color:#ff5368}
+#pager{display:flex;align-items:center;justify-content:space-between;gap:10px;flex-wrap:wrap;margin-top:12px}
+#pager button:disabled{opacity:.4;cursor:not-allowed}
+.module-grid{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:8px}
+.module{background:#111b2b;border:1px solid #29384f;border-radius:8px;padding:10px}
+.module b{display:block;font-size:12px}
+.module span{display:block;margin-top:5px;color:#9aabc2;font-size:11px}
+footer{text-align:center;padding:24px;color:#77869c;font-size:11px}
+@media(max-width:560px){
+main{padding:11px}
+.stats{grid-template-columns:repeat(2,minmax(0,1fr))}
+.module-grid{grid-template-columns:repeat(2,minmax(0,1fr))}
+header h1{font-size:19px}
+}
 </style>
 </head>
 <body>
 <header>
 <h1>JAMPIR PUMP/DUMP PRO</h1>
-<p>BINANCE FUTURES CANLI ANALİZ</p>
+<p>BINANCE USDⓈ-M FUTURES · CANLI PİYASA TAKİBİ</p>
 </header>
+
 <main>
-<div class="grid">
-<div class="card">PİYASA<strong id="market" class="yellow"> BEKLENİYOR</strong></div>
-<div class="card">LONG<strong id="long" class="green"> 0</strong></div>
-<div class="card">SHORT<strong id="short" class="red"> 0</strong></div>
+<section class="stats">
+<div class="card">
+<span class="stat-label">WebSocket</span>
+<strong id="wsState" class="stat-value yellow">Bağlanıyor</strong>
+</div>
+<div class="card">
+<span class="stat-label">İzlenen USDT perpetual</span>
+<strong id="symbolCount" class="stat-value">—</strong>
+</div>
+<div class="card">
+<span class="stat-label">Son güncelleme</span>
+<strong id="lastUpdate" class="stat-value">—</strong>
+</div>
+</section>
+
+<h2>Canlı Coin Takibi</h2>
+<section class="panel">
+<div style="display:flex;gap:9px;align-items:center;flex-wrap:wrap">
+<span id="connectionDot" class="dot"></span>
+<span id="connectionText" class="note">Binance bağlantısı hazırlanıyor...</span>
 </div>
 
-<h2>İZLEME MODÜLLERİ</h2>
-<table>
-<tr><th>Modül</th><th>Görev</th><th>Puan</th></tr>
-<tr><td>Fiyat değişimi</td><td>1M / 3M / 5M</td><td>15</td></tr>
-<tr><td>Hacim patlaması</td><td>10 mum ortalaması</td><td>15</td></tr>
-<tr><td>Open Interest</td><td>Pozisyon birikimi</td><td>10</td></tr>
-<tr><td>CVD</td><td>Alış-satış baskısı</td><td>15</td></tr>
-<tr><td>Order Book</td><td>Emir derinliği</td><td>10</td></tr>
-<tr><td>Likidasyon</td><td>LONG / SHORT</td><td>10</td></tr>
-<tr><td>RSI / Momentum</td><td>Hız ve yön</td><td>5</td></tr>
-<tr><td>SMC / Likidite</td><td>BOS / CHoCH / BSL / SSL</td><td>10</td></tr>
-<tr><td>BTC uyumu</td><td>Genel piyasa yönü</td><td>10</td></tr>
-<tr><th colspan="2">TOPLAM</th><th>100</th></tr>
-</table>
+<div class="toolbar">
+<input id="search" type="search" placeholder="Coin ara (BTCUSDT)">
+<select id="sort">
+<option value="volume">Hacme göre sırala</option>
+<option value="gainers">En çok yükselen</option>
+<option value="losers">En çok düşen</option>
+<option value="az">Ada göre sırala</option>
+</select>
+<button id="refresh">Yeniden bağlan</button>
+</div>
 
-<h2>CANLI COIN TAKİBİ</h2>
-<div id="status">Canlı veri bağlantısı sonraki aşamada kurulacak.</div>
-<div id="coins"></div>
+<div class="table-wrap">
+<table>
+<thead>
+<tr>
+<th>Coin</th>
+<th>Son fiyat</th>
+<th>24s değişim</th>
+<th>24s hacim (USDT)</th>
+</tr>
+</thead>
+<tbody id="coinRows">
+<tr><td colspan="4" style="text-align:center">Piyasa verileri bekleniyor...</td></tr>
+</tbody>
+</table>
+</div>
+
+<div id="pager">
+<span id="pageInfo" class="note">Coin listesi hazırlanıyor...</span>
+<div class="toolbar" style="margin:0">
+<button id="prev" disabled>Önceki</button>
+<button id="next" disabled>Sonraki</button>
+</div>
+</div>
+
+<p class="note">
+Veri kaynağı Binance USDⓈ-M Futures halka açık piyasa akışıdır.
+Bu ekran henüz işlem sinyali veya yatırım tavsiyesi üretmez.
+</p>
+</section>
+
+<h2>İzleme Modülleri – 100 Puan</h2>
+<section class="module-grid">
+<div class="module"><b>Fiyat değişimi · 15</b><span>1M / 3M / 5M</span></div>
+<div class="module"><b>Hacim patlaması · 15</b><span>10 mum ortalaması</span></div>
+<div class="module"><b>Open Interest · 10</b><span>Pozisyon birikimi</span></div>
+<div class="module"><b>CVD · 15</b><span>Alış / satış baskısı</span></div>
+<div class="module"><b>Order Book · 10</b><span>Emir derinliği</span></div>
+<div class="module"><b>Likidasyon · 10</b><span>LONG / SHORT</span></div>
+<div class="module"><b>RSI / Momentum · 5</b><span>Hız ve yön</span></div>
+<div class="module"><b>SMC / Likidite · 10</b><span>BOS / CHoCH / BSL / SSL</span></div>
+<div class="module"><b>BTC piyasa uyumu · 10</b><span>Genel piyasa yönü</span></div>
+</section>
+
+<p class="note">Toplam puan: 100. Henüz bağlanmayan modüller sahte veri veya puan üretmez.</p>
 </main>
+
 <footer>JAMPIR PUMP/DUMP PRO WEB</footer>
+
+<script>
+(() => {
+"use strict";
+
+const API="https://fapi.binance.com";
+const WS_URL="wss://fstream.binance.com/market/ws/!ticker@arr";
+const PAGE_SIZE=50;
+
+const $=id=>document.getElementById(id);
+
+const state={
+socket:null,
+reconnectTimer:null,
+reconnectDelay:2000,
+symbols:new Set(),
+tickers:new Map(),
+page:0,
+renderQueued:false,
+manuallyClosed:false
+};
+
+function setConnection(label,kind){
+$("wsState").textContent=label;
+$("wsState").className="stat-value "+
+(kind==="ok"?"green":kind==="bad"?"red":"yellow");
+$("connectionText").textContent=label;
+$("connectionDot").className="dot "+
+(kind==="ok"?"ok":kind==="bad"?"bad":"");
+}
+
+function formatPrice(value){
+const n=Number(value);
+if(!Number.isFinite(n))return "—";
+return n.toLocaleString("en-US",{
+maximumFractionDigits:n>=100?2:n>=1?5:8
+});
+}
+
+function formatVolume(value){
+const n=Number(value);
+if(!Number.isFinite(n))return "—";
+return n.toLocaleString("en-US",{
+notation:"compact",
+maximumFractionDigits:2
+});
+}
+
+function queueRender(){
+if(state.renderQueued)return;
+state.renderQueued=true;
+requestAnimationFrame(()=>{
+state.renderQueued=false;
+renderRows();
+});
+}
+
+function renderRows(){
+const query=$("search").value.trim().toUpperCase();
+const sort=$("sort").value;
+
+let rows=Array.from(state.tickers.values()).filter(t=>
+state.symbols.has(t.s)&&(!query||t.s.includes(query))
+);
+
+if(sort==="gainers")rows.sort((a,b)=>Number(b.P)-Number(a.P));
+else if(sort==="losers")rows.sort((a,b)=>Number(a.P)-Number(b.P));
+else if(sort==="az")rows.sort((a,b)=>a.s.localeCompare(b.s));
+else rows.sort((a,b)=>Number(b.q)-Number(a.q));
+
+const total=rows.length;
+const pages=Math.max(1,Math.ceil(total/PAGE_SIZE));
+state.page=Math.min(state.page,pages-1);
+
+const visible=rows.slice(
+state.page*PAGE_SIZE,
+(state.page+1)*PAGE_SIZE
+);
+
+const tbody=$("coinRows");
+
+if(!visible.length){
+tbody.innerHTML=
+'<tr><td colspan="4" style="text-align:center">Coin bulunamadı veya veri bekleniyor.</td></tr>';
+}else{
+const fragment=document.createDocumentFragment();
+
+visible.forEach(t=>{
+const tr=document.createElement("tr");
+
+const symbol=document.createElement("td");
+symbol.textContent=t.s;
+
+const price=document.createElement("td");
+price.textContent=formatPrice(t.c);
+
+const change=document.createElement("td");
+const pct=Number(t.P);
+change.textContent=(pct>0?"+":"")+pct.toFixed(2)+"%";
+change.className=pct>0?"change-up":pct<0?"change-down":"";
+
+const volume=document.createElement("td");
+volume.textContent=formatVolume(t.q);
+
+tr.append(symbol,price,change,volume);
+fragment.appendChild(tr);
+});
+
+tbody.replaceChildren(fragment);
+}
+
+$("pageInfo").textContent=
+total+" coin · Sayfa "+(state.page+1)+"/"+pages;
+
+$("prev").disabled=state.page===0;
+$("next").disabled=state.page>=pages-1;
+}
+
+async function loadInitialData(){
+setConnection("İlk piyasa verileri alınıyor","wait");
+
+const responses=await Promise.all([
+fetch(API+"/fapi/v1/exchangeInfo"),
+fetch(API+"/fapi/v1/ticker/24hr")
+]);
+
+if(!responses[0].ok||!responses[1].ok){
+throw new Error("Binance verisi alınamadı");
+}
+
+const info=await responses[0].json();
+const tickers=await responses[1].json();
+
+state.symbols=new Set(
+info.symbols.filter(s=>
+s.status==="TRADING"&&
+s.contractType==="PERPETUAL"&&
+s.quoteAsset==="USDT"
+).map(s=>s.symbol)
+);
+
+tickers.forEach(t=>{
+if(state.symbols.has(t.symbol)){
+state.tickers.set(t.symbol,{
+s:t.symbol,
+c:t.lastPrice,
+P:t.priceChangePercent,
+q:t.quoteVolume
+});
+}
+});
+
+$("symbolCount").textContent=
+state.symbols.size.toLocaleString("tr-TR");
+
+$("lastUpdate").textContent=
+new Date().toLocaleTimeString("tr-TR");
+
+queueRender();
+}
+
+function connectSocket(){
+clearTimeout(state.reconnectTimer);
+
+if(state.socket){
+try{state.socket.close();}catch(e){}
+}
+
+setConnection("Binance WebSocket'e bağlanıyor","wait");
+
+try{
+const ws=new WebSocket(WS_URL);
+state.socket=ws;
+
+ws.onopen=()=>{
+state.reconnectDelay=2000;
+setConnection("CANLI · Binance bağlantısı açık","ok");
+};
+
+ws.onmessage=event=>{
+let payload;
+try{payload=JSON.parse(event.data);}
+catch(e){return;}
+
+if(!Array.isArray(payload))return;
+
+let changed=false;
+
+payload.forEach(t=>{
+if(!t||!t.s||!state.symbols.has(t.s))return;
+
+state.tickers.set(t.s,{
+s:t.s,
+c:t.c,
+P:t.P,
+q:t.q
+});
+changed=true;
+});
+
+if(changed){
+$("lastUpdate").textContent=
+new Date().toLocaleTimeString("tr-TR");
+queueRender();
+}
+};
+
+ws.onerror=()=>{
+setConnection("Bağlantı hatası","bad");
+try{ws.close();}catch(e){}
+};
+
+ws.onclose=()=>{
+if(state.manuallyClosed)return;
+
+setConnection("Bağlantı koptu · yeniden bağlanıyor","bad");
+
+state.reconnectTimer=setTimeout(
+connectSocket,state.reconnectDelay
+);
+
+state.reconnectDelay=Math.min(
+state.reconnectDelay*1.7,30000
+);
+};
+
+}catch(e){
+setConnection("WebSocket başlatılamadı","bad");
+state.reconnectTimer=setTimeout(
+connectSocket,state.reconnectDelay
+);
+}
+}
+
+async function start(){
+try{
+await loadInitialData();
+connectSocket();
+}catch(error){
+console.error(error);
+setConnection("Veri alınamadı · tekrar deneyin","bad");
+$("connectionText").textContent=
+error.message+". Binance erişimini kontrol edin.";
+}
+}
+
+$("search").addEventListener("input",()=>{
+state.page=0;
+queueRender();
+});
+
+$("sort").addEventListener("change",()=>{
+state.page=0;
+queueRender();
+});
+
+$("prev").addEventListener("click",()=>{
+state.page=Math.max(0,state.page-1);
+queueRender();
+});
+
+$("next").addEventListener("click",()=>{
+state.page++;
+queueRender();
+});
+
+$("refresh").addEventListener("click",async()=>{
+state.manuallyClosed=true;
+clearTimeout(state.reconnectTimer);
+
+if(state.socket)state.socket.close();
+
+state.tickers.clear();
+await start();
+});
+
+window.addEventListener("beforeunload",()=>{
+state.manuallyClosed=true;
+clearTimeout(state.reconnectTimer);
+if(state.socket)state.socket.close();
+});
+
+start();
+})();
+</script>
 </body>
 </html>
-  
